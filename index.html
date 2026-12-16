@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
@@ -133,9 +134,10 @@
                   <i data-lucide="scan-line" class="h-6 w-6"></i>
                 </div>
                 <p class="text-sm font-semibold text-[#2b1017]">Tap to snap a wine list or upload a photo</p>
-                <p class="mt-1 max-w-sm text-xs text-[#6c625f]">Runs on-device OCR right in your browser to extract bottle names, vintages, and prices. No image leaves your device.</p>
+                <p class="mt-1 max-w-sm text-xs text-[#6c625f]">Snap a menu photo or tap Upload PDF below to read full restaurant wine lists right on your phone. Nothing leaves your device.</p>
               </div>
               <input id="cameraInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+              <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="sr-only" />
             </label>
 
             <div class="space-y-3 rounded-xl border border-[#efe8e4] bg-[#fcfaf8] p-4">
@@ -151,6 +153,10 @@
                 <button id="chooseFileBtn" type="button" class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#6b1d2f] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#521422]">
                   <i data-lucide="camera" class="h-3.5 w-3.5"></i>
                   <span>Open Camera / Photo</span>
+                </button>
+                <button id="uploadPdfBtn" type="button" class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#6b1d2f] bg-white px-3 py-2 text-xs font-semibold text-[#6b1d2f] transition hover:bg-[#f9eff1]">
+                  <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
+                  <span>Upload PDF</span>
                 </button>
                 <button id="runDemoScanBtn" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d9cbc3] bg-white px-3 py-2 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">
                   <i data-lucide="play" class="h-3.5 w-3.5"></i>
@@ -440,11 +446,11 @@
       let idx = 0;
 
       for (const line of lines) {
-        const match = line.match(/^(.+?)[\s.\-–—·:]{1,}\$?\s*(\d{2,4}(?:\.\d{2})?)\s*$/);
+        const match = line.match(/^(.+?)[\s.\-–—·:]{1,}\$?\s*(\d{1,3}(?:,\d{3})+|\d{2,5}(?:\.\d{2})?)\s*$/);
         if (!match) continue;
         let name = match[1].replace(/[._]+$/g, '').trim();
-        const price = Math.round(parseFloat(match[2]));
-        if (name.length < 4 || Number.isNaN(price) || price < 20 || price > 2500) continue;
+        const price = Math.round(parseFloat(match[2].replace(/,/g, '')));
+        if (name.length < 4 || Number.isNaN(price) || price < 20 || price > 10000) continue;
 
         let type = 'red';
         let region = 'Detected from List';
@@ -777,6 +783,85 @@
       reader.readAsDataURL(file);
     }
 
+    async function handlePdfScan(file) {
+      const status = document.getElementById('ocrStatus');
+      const progressWrap = document.getElementById('ocrProgressWrap');
+      const progressBar = document.getElementById('ocrProgressBar');
+      const progressLabel = document.getElementById('ocrProgressLabel');
+      const beam = document.getElementById('scanBeam');
+
+      beam.classList.add('hidden');
+      progressWrap.classList.remove('hidden');
+      progressBar.style.width = '5%';
+      progressLabel.textContent = 'Opening PDF…';
+      status.textContent = `Reading "${file.name}" right on your device…`;
+
+      try {
+        if (typeof pdfjsLib === 'undefined') {
+          throw new Error('PDF reader unavailable offline');
+        }
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const totalPages = pdf.numPages;
+        const allLines = [];
+
+        for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const content = await page.getTextContent();
+
+          // Group text items into horizontal rows by Y coordinate so bottle names stay paired with right-aligned prices
+          const rows = new Map();
+          for (const item of content.items) {
+            const str = (item.str || '').trim();
+            if (!str) continue;
+            const y = Math.round(item.transform[5] / 4) * 4;
+            const x = item.transform[4];
+            if (!rows.has(y)) rows.set(y, []);
+            rows.get(y).push({ x, str });
+          }
+
+          const sortedYs = Array.from(rows.keys()).sort((a, b) => b - a);
+          for (const y of sortedYs) {
+            const lineText = rows.get(y)
+              .sort((a, b) => a.x - b.x)
+              .map(i => i.str)
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (lineText.length > 4) allLines.push(lineText);
+          }
+
+          const pct = Math.max(8, Math.round((pageNum / totalPages) * 100));
+          progressBar.style.width = pct + '%';
+          progressLabel.textContent = `Reading PDF page ${pageNum} of ${totalPages}…`;
+
+          if (pageNum % 5 === 0) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+        }
+
+        const fullText = allLines.join('\n');
+        document.getElementById('pasteTextarea').value = fullText.slice(0, 120000);
+        const label = file.name.replace(/\.pdf$/i, '').slice(0, 32) || 'Uploaded PDF';
+        const ok = parseWineLines(fullText, label);
+        progressBar.style.width = '100%';
+
+        if (ok) {
+          progressLabel.textContent = `Done — scanned ${totalPages} ${totalPages === 1 ? 'page' : 'pages'}`;
+          status.textContent = `Parsed ${totalPages} ${totalPages === 1 ? 'page' : 'pages'} from "${file.name}". Use the budget slider and style filters below to browse hidden values.`;
+        } else {
+          progressLabel.textContent = 'No price lines found';
+          status.textContent = 'This PDF may be scanned images instead of selectable text. Try taking a photo of a page with the camera button instead.';
+        }
+      } catch (err) {
+        progressWrap.classList.add('hidden');
+        status.textContent = 'Could not read that PDF. Make sure you have an internet connection to load the PDF reader, or snap a photo of the page instead.';
+        showToast('Could not read PDF — try a menu photo');
+      }
+    }
+
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, s => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -829,6 +914,14 @@
     document.getElementById('cameraInput').addEventListener('change', e => {
       const file = e.target.files && e.target.files[0];
       if (file) handleImageScan(file);
+    });
+    document.getElementById('uploadPdfBtn').addEventListener('click', () => {
+      document.getElementById('pdfInput').click();
+    });
+    document.getElementById('pdfInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handlePdfScan(file);
+      e.target.value = '';
     });
     document.getElementById('runDemoScanBtn').addEventListener('click', () => {
       const keys = Object.keys(SAMPLE_LISTS);
