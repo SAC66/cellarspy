@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CellarSpy — Wine List Hidden-Value Scanner</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --wine: #6b1d2f;
+      --wine-dark: #45101d;
+      --wine-soft: #f9eff1;
+      --gold: #b8860b;
+      --gold-soft: #fdf6e3;
+      --ink: #1f1b1a;
+      --muted: #6c625f;
+      --bg: #faf8f6;
+      --card: #ffffff;
+    }
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    .serif { font-family: 'Playfair Display', Georgia, serif; }
+    input[type="range"] {
+      accent-color: var(--wine);
+    }
+    @keyframes scanline {
+      0% { top: 4%; opacity: 0.9; }
+      50% { top: 92%; opacity: 1; }
+      100% { top: 4%; opacity: 0.9; }
+    }
+    .scan-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #f59e0b, #fff, #f59e0b, transparent);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.9);
+      animation: scanline 1.8s ease-in-out infinite;
+    }
+    .glass-card {
+      background: var(--card);
+      border: 1px solid #ebe4df;
+      box-shadow: 0 1px 3px rgba(31, 27, 26, 0.04);
+    }
+    .badge-gem {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-fair {
+      background: #fdf6e3;
+      color: #854d0e;
+      border: 1px solid #fde68a;
+    }
+    .badge-steep {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+  <!-- Header -->
+  <header class="sticky top-0 z-30 border-b border-[#e8dfd9] bg-white/95 backdrop-blur">
+    <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#6b1d2f] text-white shadow-sm">
+          <i data-lucide="wine" class="h-5 w-5"></i>
+        </div>
+        <div>
+          <h1 class="serif text-xl font-bold leading-none tracking-tight text-[#2b1017]">CellarSpy</h1>
+          <p class="mt-0.5 text-[11px] font-medium text-[#6c625f]">Restaurant Wine List Value Finder</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="shortlistToggleBtn" type="button" class="relative inline-flex items-center gap-1.5 rounded-full border border-[#e3d7d1] bg-[#faf8f6] px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+          <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
+          <span>Shortlist</span>
+          <span id="shortlistCount" class="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#6b1d2f] px-1 text-[10px] font-bold text-white">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl px-4 pt-5 sm:px-6">
+    <!-- Toast -->
+    <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#241519] px-4 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity duration-200"></div>
+
+    <!-- Input Panel -->
+    <section class="glass-card overflow-hidden rounded-2xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#efe8e4] bg-[#fcfaf8] px-4 py-3 sm:px-5">
+        <div class="inline-flex rounded-xl bg-[#efe7e2] p-1" role="tablist">
+          <button type="button" data-mode="camera" class="mode-tab inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#45101d] shadow-sm transition">
+            <i data-lucide="camera" class="h-3.5 w-3.5"></i>
+            <span>Scan Photo</span>
+          </button>
+          <button type="button" data-mode="paste" class="mode-tab inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6c625f] transition hover:text-[#2b1017]">
+            <i data-lucide="file-text" class="h-3.5 w-3.5"></i>
+            <span>Paste List</span>
+          </button>
+          <button type="button" data-mode="samples" class="mode-tab inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#6c625f] transition hover:text-[#2b1017]">
+            <i data-lucide="sparkles" class="h-3.5 w-3.5"></i>
+            <span>Try Sample List</span>
+          </button>
+        </div>
+        <span id="activeListBadge" class="inline-flex items-center gap-1.5 rounded-full bg-[#f9eff1] px-2.5 py-1 text-[11px] font-semibold text-[#6b1d2f]">
+          <i data-lucide="check-circle-2" class="h-3 w-3"></i>
+          <span>Loaded: Manhattan Steakhouse (16 bottles)</span>
+        </span>
+      </div>
+
+      <div class="p-4 sm:p-5">
+        <!-- Mode: Camera / Upload -->
+        <div id="modeCamera" class="mode-panel">
+          <div class="grid gap-4 md:grid-cols-[1.15fr_0.85fr] md:items-center">
+            <label for="cameraInput" class="group relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#d9cbc3] bg-[#faf7f4] px-5 py-7 text-center transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]/60">
+              <div id="previewWrapper" class="relative hidden w-full overflow-hidden rounded-lg bg-[#1d1517]">
+                <img id="photoPreview" alt="Uploaded wine list preview" class="mx-auto max-h-60 w-full object-contain" />
+                <div id="scanBeam" class="scan-beam hidden"></div>
+              </div>
+              <div id="uploadPrompt" class="flex flex-col items-center">
+                <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f9eff1] text-[#6b1d2f] transition group-hover:scale-105">
+                  <i data-lucide="scan-line" class="h-6 w-6"></i>
+                </div>
+                <p class="text-sm font-semibold text-[#2b1017]">Tap to snap a wine list or upload a photo</p>
+                <p class="mt-1 max-w-sm text-xs text-[#6c625f]">Runs on-device OCR right in your browser to extract bottle names, vintages, and prices. No image leaves your device.</p>
+              </div>
+              <input id="cameraInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+            </label>
+
+            <div class="space-y-3 rounded-xl border border-[#efe8e4] bg-[#fcfaf8] p-4">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-[#6b1d2f]">Scan Tips & Status</h2>
+              <p id="ocrStatus" class="text-xs leading-relaxed text-[#4f4745]">Ready to scan. For sharpest OCR results, shoot straight-on in good light with prices aligned on the right edge.</p>
+              <div id="ocrProgressWrap" class="hidden">
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#e8dfd9]">
+                  <div id="ocrProgressBar" class="h-full w-0 rounded-full bg-[#6b1d2f] transition-all duration-200"></div>
+                </div>
+                <p id="ocrProgressLabel" class="mt-1 text-[11px] font-medium text-[#6c625f]">Starting OCR engine…</p>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button id="chooseFileBtn" type="button" class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#6b1d2f] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#521422]">
+                  <i data-lucide="camera" class="h-3.5 w-3.5"></i>
+                  <span>Open Camera / Photo</span>
+                </button>
+                <button id="runDemoScanBtn" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d9cbc3] bg-white px-3 py-2 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">
+                  <i data-lucide="play" class="h-3.5 w-3.5"></i>
+                  <span>Simulate Scan</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: Paste -->
+        <div id="modePaste" class="mode-panel hidden">
+          <div class="space-y-3">
+            <label for="pasteTextarea" class="block text-xs font-semibold text-[#3f2027]">Paste wine list text (one bottle per line with price):</label>
+            <textarea id="pasteTextarea" rows="5" placeholder="2019 Domaine Tempier Bandol Rosé ... $115&#10;Billecart-Salmon Brut Réserve NV ... 145&#10;2020 Produttori del Barbaresco Barbaresco ... $98&#10;2022 Domaine William Fèvre Chablis Premier Cru ... 110" class="w-full rounded-xl border border-[#dfd3cc] bg-[#fcfaf8] p-3 text-xs leading-relaxed text-[#1f1b1a] focus:border-[#6b1d2f] focus:outline-none focus:ring-2 focus:ring-[#6b1d2f]/15"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-[11px] text-[#6c625f]">Supports formats like <code class="rounded bg-[#f3ece8] px-1 py-0.5 text-[10px]">Bottle Name $120</code>, <code class="rounded bg-[#f3ece8] px-1 py-0.5 text-[10px]">Bottle ... 95</code>, or <code class="rounded bg-[#f3ece8] px-1 py-0.5 text-[10px]">Bottle - 140</code>.</p>
+              <button id="parsePasteBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-[#6b1d2f] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#521422]">
+                <i data-lucide="wand-2" class="h-3.5 w-3.5"></i>
+                <span>Find Hidden Values</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: Sample Lists -->
+        <div id="modeSamples" class="mode-panel hidden">
+          <div class="grid gap-3 sm:grid-cols-3">
+            <button type="button" data-sample="steakhouse" class="sample-btn group rounded-xl border border-[#e3d7d1] bg-[#fcfaf8] p-4 text-left transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-[#6b1d2f]">NYC</span>
+                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6c625f] border border-[#e8dfd9]">16 bottles</span>
+              </div>
+              <p class="mt-2 text-sm font-bold text-[#2b1017]">Manhattan Steakhouse</p>
+              <p class="mt-1 text-[11px] text-[#6c625f]">Heavy Napa markups mixed with sleeper Barolo, Rioja & Champagne picks.</p>
+            </button>
+            <button type="button" data-sample="bistro" class="sample-btn group rounded-xl border border-[#e3d7d1] bg-[#fcfaf8] p-4 text-left transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-[#6b1d2f]">FRENCH</span>
+                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6c625f] border border-[#e8dfd9]">14 bottles</span>
+              </div>
+              <p class="mt-2 text-sm font-bold text-[#2b1017]">West Village Bistro</p>
+              <p class="mt-1 text-[11px] text-[#6c625f]">Loire whites, Cru Beaujolais, grower Champagne & Burgundy alternatives.</p>
+            </button>
+            <button type="button" data-sample="vegas" class="sample-btn group rounded-xl border border-[#e3d7d1] bg-[#fcfaf8] p-4 text-left transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-[#6b1d2f]">LAS VEGAS</span>
+                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6c625f] border border-[#e8dfd9]">14 bottles</span>
+              </div>
+              <p class="mt-2 text-sm font-bold text-[#2b1017]">Las Vegas Strip Lounge</p>
+              <p class="mt-1 text-[11px] text-[#6c625f]">High resort markups where knowing retail saves $100+ per bottle.</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filters Bar -->
+    <section class="glass-card mt-4 rounded-2xl p-4 sm:p-5">
+      <div class="grid gap-5 md:grid-cols-[1.15fr_1fr] md:items-center">
+        <!-- Type Pills -->
+        <div>
+          <label class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-[#6c625f]">Wine Preference</label>
+          <div class="flex flex-wrap gap-1.5" id="typeFilters">
+            <button type="button" data-type="all" class="type-pill rounded-full bg-[#6b1d2f] px-3.5 py-1.5 text-xs font-semibold text-white transition">All</button>
+            <button type="button" data-type="red" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Red</button>
+            <button type="button" data-type="white" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">White</button>
+            <button type="button" data-type="sparkling" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Sparkling</button>
+            <button type="button" data-type="rose" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Rosé</button>
+          </div>
+        </div>
+
+        <!-- Budget Slider -->
+        <div>
+          <div class="mb-2 flex items-center justify-between">
+            <label for="priceSlider" class="text-[11px] font-bold uppercase tracking-wider text-[#6c625f]">Max Bottle Price</label>
+            <span id="priceReadout" class="text-sm font-extrabold text-[#6b1d2f]">$160</span>
+          </div>
+          <input id="priceSlider" type="range" min="45" max="450" step="5" value="160" class="w-full cursor-pointer" />
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" data-budget="85" class="budget-chip rounded-md border border-[#e3d7d1] bg-[#fcfaf8] px-2 py-0.5 text-[11px] font-medium text-[#5c514e] hover:border-[#6b1d2f]">Under $85</button>
+            <button type="button" data-budget="125" class="budget-chip rounded-md border border-[#e3d7d1] bg-[#fcfaf8] px-2 py-0.5 text-[11px] font-medium text-[#5c514e] hover:border-[#6b1d2f]">Under $125</button>
+            <button type="button" data-budget="160" class="budget-chip rounded-md border border-[#6b1d2f] bg-[#f9eff1] px-2 py-0.5 text-[11px] font-semibold text-[#6b1d2f]">Under $160</button>
+            <button type="button" data-budget="250" class="budget-chip rounded-md border border-[#e3d7d1] bg-[#fcfaf8] px-2 py-0.5 text-[11px] font-medium text-[#5c514e] hover:border-[#6b1d2f]">Under $250</button>
+            <button type="button" data-budget="450" class="budget-chip rounded-md border border-[#e3d7d1] bg-[#fcfaf8] px-2 py-0.5 text-[11px] font-medium text-[#5c514e] hover:border-[#6b1d2f]">No Cap</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary KPI Strip -->
+      <div class="mt-4 grid grid-cols-2 gap-2.5 border-t border-[#efe8e4] pt-4 sm:grid-cols-4">
+        <div class="rounded-xl bg-[#fcfaf8] p-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-[#6c625f]">Matches</p>
+          <p id="kpiMatches" class="mt-0.5 text-lg font-extrabold text-[#2b1017]">—</p>
+        </div>
+        <div class="rounded-xl bg-[#ecfdf5] p-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-[#065f46]">Top Sleeper Pick</p>
+          <p id="kpiTopScore" class="mt-0.5 text-lg font-extrabold text-[#065f46]">—</p>
+        </div>
+        <div class="rounded-xl bg-[#fdf6e3] p-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-[#854d0e]">Avg. Markup</p>
+          <p id="kpiAvgMarkup" class="mt-0.5 text-lg font-extrabold text-[#854d0e]">—</p>
+        </div>
+        <div class="rounded-xl bg-[#f9eff1] p-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-[#6b1d2f]">Lowest Markup</p>
+          <p id="kpiBestMarkup" class="mt-0.5 text-lg font-extrabold text-[#6b1d2f]">—</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results Header + Sort -->
+    <div class="mt-6 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="serif text-xl font-bold text-[#2b1017]">Hidden Value Picks</h2>
+        <p class="text-xs text-[#6c625f]">Lower markup ratio = more wine in the glass per dollar spent.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <label for="sortSelect" class="text-xs font-medium text-[#6c625f]">Sort:</label>
+        <select id="sortSelect" class="rounded-lg border border-[#dfd3cc] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#2b1017] focus:border-[#6b1d2f] focus:outline-none">
+          <option value="value">Best Value Score</option>
+          <option value="markup">Lowest Markup Ratio</option>
+          <option value="price_asc">Lowest Price</option>
+          <option value="price_desc">Highest Price</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Bottle Cards -->
+    <section id="resultsGrid" class="mt-3 grid gap-3 sm:grid-cols-2"></section>
+    <div id="emptyState" class="hidden glass-card mt-3 rounded-2xl p-8 text-center">
+      <i data-lucide="search-x" class="mx-auto h-8 w-8 text-[#b4a39c]"></i>
+      <p class="mt-2 text-sm font-bold text-[#2b1017]">No bottles match your current filters</p>
+      <p class="mt-1 text-xs text-[#6c625f]">Raise your price limit or switch wine preference to see more picks.</p>
+    </div>
+
+    <!-- Markup Chart -->
+    <section class="glass-card mt-6 rounded-2xl p-4 sm:p-5">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-[#2b1017]">List Price vs. Est. Retail Value</h3>
+          <p class="text-[11px] text-[#6c625f]">Spot the smallest gap between what you pay and what the bottle sells for retail.</p>
+        </div>
+        <span class="rounded-full bg-[#faf8f6] px-2.5 py-1 text-[10px] font-semibold text-[#6c625f] border border-[#e8dfd9]">Top 8 filtered bottles</span>
+      </div>
+      <div class="relative h-64 w-full">
+        <canvas id="markupChart"></canvas>
+      </div>
+    </section>
+
+    <p class="mt-5 text-center text-[11px] text-[#857873]">
+      Estimated retail benchmarks &amp; value scores are modeled locally using producer/region rules for fast in-browser scanning. For live merchant pricing across millions of vintages, a production version connects this UI to a live wine-pricing API and vision model.
+    </p>
+  </main>
+
+  <!-- Shortlist Drawer -->
+  <div id="shortlistBackdrop" class="fixed inset-0 z-40 hidden bg-black/40 backdrop-blur-[1px]"></div>
+  <aside id="shortlistDrawer" class="fixed right-0 top-0 z-50 flex h-full w-full max-w-sm translate-x-full flex-col bg-white shadow-2xl transition-transform duration-200">
+    <div class="flex items-center justify-between border-b border-[#efe8e4] px-5 py-4">
+      <div>
+        <h2 class="serif text-lg font-bold text-[#2b1017]">Table Shortlist</h2>
+        <p class="text-[11px] text-[#6c625f]">Show your top picks directly to the sommelier.</p>
+      </div>
+      <button id="closeShortlistBtn" type="button" class="rounded-lg p-1.5 text-[#6c625f] hover:bg-[#f9eff1] hover:text-[#6b1d2f]">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <div id="shortlistItems" class="flex-1 space-y-2.5 overflow-y-auto p-4"></div>
+    <div class="border-t border-[#efe8e4] bg-[#fcfaf8] p-4">
+      <button id="clearShortlistBtn" type="button" class="w-full rounded-lg border border-[#dfd3cc] bg-white px-3 py-2 text-xs font-semibold text-[#6c625f] hover:border-[#991b1b] hover:text-[#991b1b]">Clear Shortlist</button>
+    </div>
+  </aside>
+
+  <script>
+    const SAMPLE_LISTS = {
+      steakhouse: {
+        label: 'Manhattan Steakhouse',
+        wines: [
+          { name: '2020 Produttori del Barbaresco Barbaresco', type: 'red', region: 'Piedmont, Italy', listPrice: 98, retailEst: 48, note: 'Classic Nebbiolo from a benchmark co-op—under 2.1× markup on a steakhouse list is rare.' },
+          { name: '2021 Caymus Napa Valley Cabernet Sauvignon', type: 'red', region: 'Napa Valley, CA', listPrice: 225, retailEst: 85, note: 'Popular crowd-pleaser, heavily marked up on most steakhouses (2.6×+).' },
+          { name: '2018 La Rioja Alta Viña Ardanza Reserva', type: 'red', region: 'Rioja, Spain', listPrice: 92, retailEst: 42, note: 'Aged, savory Tempranillo that punches way above its price alongside ribeye.' },
+          { name: '2021 Domaine Huet Le Haut-Lieu Sec', type: 'white', region: 'Vouvray, Loire', listPrice: 78, retailEst: 40, note: 'Iconic biodynamic Chenin Blanc with crisp tension and under 2× markup.' },
+          { name: 'NV Billecart-Salmon Brut Réserve', type: 'sparkling', region: 'Champagne, France', listPrice: 145, retailEst: 62, note: 'Reliable prestige house Champagne—noticeably fairer markup than luxury cuvées.' },
+          { name: '2022 Cloudline Pinot Noir', type: 'red', region: 'Willamette Valley, OR', listPrice: 76, retailEst: 22, note: 'High entry-level markup (3.5×); restaurants take their biggest margin on house-tier bottles.' },
+          { name: '2019 Ridge Lytton Springs Zinfandel Blend', type: 'red', region: 'Dry Creek, CA', listPrice: 118, retailEst: 52, note: 'Heritage field blend with serious structure—great steak alternative to Napa Cab.' },
+          { name: '2022 Santa Margherita Pinot Grigio', type: 'white', region: 'Alto Adige, Italy', listPrice: 72, retailEst: 21, note: 'Name-recognition surcharge: over 3.4× retail.' },
+          { name: '2016 Château Musar Gaston Hochar', type: 'red', region: 'Bekaa Valley, Lebanon', listPrice: 138, retailEst: 68, note: 'Cult cellar-worthy Cabernet/Cinsault blend priced surprisingly close to retail.' },
+          { name: '2022 Domaine William Fèvre Chablis 1er Cru', type: 'white', region: 'Burgundy, France', listPrice: 125, retailEst: 55, note: 'Electric mineral Chardonnay—stronger value than most domestic Chardonnays here.' },
+          { name: 'NV Pierre Péters Cuvée de Réserve', type: 'sparkling', region: 'Champagne, France', listPrice: 158, retailEst: 78, note: 'Grand Cru Blanc de Blancs grower Champagne at roughly 2.0× retail—true sleeper pick.' },
+          { name: '2021 Rombauer Chardonnay', type: 'white', region: 'Carneros, CA', listPrice: 115, retailEst: 39, note: 'Steep markup (~3×) for a butter-forward style you can find easily at retail.' },
+          { name: '2021 Domaine Tempier Bandol Rosé', type: 'rose', region: 'Provence, France', listPrice: 105, retailEst: 50, note: 'Gastronomic, age-worthy rosé at a fair list ratio.' },
+          { name: '2020 Tenuta delle Terre Nere Etna Rosso', type: 'red', region: 'Sicily, Italy', listPrice: 84, retailEst: 32, note: 'Volcanic, silky Nerello Mascalese—solid under-$100 pick.' },
+          { name: '2019 Opus One Napa Valley', type: 'red', region: 'Napa Valley, CA', listPrice: 680, retailEst: 360, note: 'Collectible icon; fair percentage markup, well past most budgets.' },
+          { name: '2022 Meiomi Pinot Noir', type: 'red', region: 'California', listPrice: 68, retailEst: 19, note: 'Over 3.5× retail—classic worst-value trap on big lists.' },
+        ]
+      },
+      bistro: {
+        label: 'West Village Bistro',
+        wines: [
+          { name: '2022 Marcel Lapierre Morgon', type: 'red', region: 'Beaujolais, France', listPrice: 82, retailEst: 42, note: 'Benchmark Cru Beaujolais priced under 2× retail—instant bistro steal.' },
+          { name: '2021 Domaine de la Pépière Muscadet Sèvre et Maine', type: 'white', region: 'Loire, France', listPrice: 54, retailEst: 22, note: 'Briny, oyster-ready white with crisp value.' },
+          { name: 'NV Laherte Frères Ultradition Extra Brut', type: 'sparkling', region: 'Champagne, France', listPrice: 112, retailEst: 56, note: 'Grower Champagne at exactly 2.0× retail—rare find in Manhattan.' },
+          { name: '2022 Whispering Angel Rosé', type: 'rose', region: 'Provence, France', listPrice: 72, retailEst: 22, note: 'Over 3.2× retail due to brand recognition.' },
+          { name: '2020 Domaine Jean-Louis Chave Offerus', type: 'red', region: 'Saint-Joseph, Rhône', listPrice: 96, retailEst: 44, note: 'Northern Rhône Syrah from a legendary estate—serious value.' },
+          { name: '2021 Domaine Gérard Boulay Sancerre', type: 'white', region: 'Loire, France', listPrice: 118, retailEst: 52, note: 'Top-tier Sancerre producer; fair ratio vs. entry-level labels.' },
+          { name: '2022 Kim Crawford Sauvignon Blanc', type: 'white', region: 'Marlborough, NZ', listPrice: 64, retailEst: 15, note: 'Over 4× retail—classic high-margin glass-pour bottle.' },
+          { name: '2020 Domaine Faiveley Mercurey', type: 'red', region: 'Burgundy, France', listPrice: 95, retailEst: 42, note: 'Smart Côte Chalonnaise red Pinot Noir without Côte de Nuits pricing.' },
+          { name: '2021 Domaine Weinbach Riesling Cuvée Théo', type: 'white', region: 'Alsace, France', listPrice: 98, retailEst: 48, note: 'Dry, aromatic Alsatian classic at barely 2× retail.' },
+          { name: '2022 Roederer Estate Brut', type: 'sparkling', region: 'Anderson Valley, CA', listPrice: 68, retailEst: 28, note: 'Quality domestic sparkling—good under-$75 option.' },
+          { name: '2019 Domaine de la Mordorée Lirac', type: 'red', region: 'Southern Rhône', listPrice: 88, retailEst: 36, note: 'Châteauneuf-adjacent style for nearly half the price.' },
+          { name: '2021 Domaine Tempier Bandol Rosé', type: 'rose', region: 'Provence, France', listPrice: 108, retailEst: 50, note: 'Structured, food-friendly rosé with strong list value.' },
+          { name: '2022 Raventós i Blanc Blanc de Blancs', type: 'sparkling', region: 'Conca del Riu Anoia, Spain', listPrice: 62, retailEst: 24, note: 'Mineral-driven sparkling value that rivals Champagne.' },
+          { name: '2021 J. Lohr Seven Oaks Cabernet', type: 'red', region: 'Paso Robles, CA', listPrice: 64, retailEst: 17, note: 'Nearly 3.8× retail markup.' },
+        ]
+      },
+      vegas: {
+        label: 'Las Vegas Strip Lounge',
+        wines: [
+          { name: '2019 Gaja Barbaresco', type: 'red', region: 'Piedmont, Italy', listPrice: 440, retailEst: 265, note: 'Lower percentage markup (1.66×) than almost anything else on a Strip list.' },
+          { name: 'NV Krug Grande Cuvée 171ème', type: 'sparkling', region: 'Champagne, France', listPrice: 465, retailEst: 270, note: 'Iconic prestige Champagne—lower ratio than resort markups on mid-tier bubbles.' },
+          { name: '2021 Veuve Clicquot Yellow Label', type: 'sparkling', region: 'Champagne, France', listPrice: 195, retailEst: 60, note: '3.25× resort markup—one of the priciest ratios for what is in the glass.' },
+          { name: '2020 Staglin Salus Cabernet', type: 'red', region: 'Napa Valley, CA', listPrice: 260, retailEst: 120, note: 'Relatively fair ratio for Napa on the Strip (~2.17×).' },
+          { name: '2021 Kosta Browne Russian River Pinot', type: 'red', region: 'Sonoma, CA', listPrice: 295, retailEst: 125, note: 'Cult allocation Pinot at ~2.36× retail.' },
+          { name: '2018 López de Heredia Viña Tondonia Reserva', type: 'red', region: 'Rioja, Spain', listPrice: 138, retailEst: 65, note: 'Massive sleeper gem on a Vegas list—just 2.1× retail.' },
+          { name: '2022 Domaine Laroche Chablis Saint Martin', type: 'white', region: 'Burgundy, France', listPrice: 98, retailEst: 34, note: 'Nearly 2.9× retail—decent crisp white, not the deepest deal.' },
+          { name: '2021 Ferrari-Carano Fumé Blanc', type: 'white', region: 'Sonoma, CA', listPrice: 78, retailEst: 16, note: 'Nearly 4.9× retail—avoid entry-level lounge markups.' },
+          { name: '2020 Egly-Ouriet Les Vignes de Vrigny', type: 'sparkling', region: 'Champagne, France', listPrice: 185, retailEst: 92, note: 'Grower Champagne unicorn at 2.0× retail—best sparkling pick on the sheet.' },
+          { name: '2021 Cloudy Bay Sauvignon Blanc', type: 'white', region: 'Marlborough, NZ', listPrice: 125, retailEst: 36, note: 'Steep 3.5× markup driven by name demand.' },
+          { name: '2020 Antinori Tignanello', type: 'red', region: 'Tuscany, Italy', listPrice: 340, retailEst: 175, note: 'Super Tuscan benchmark priced under 2× retail.' },
+          { name: '2022 Whispering Angel Rosé', type: 'rose', region: 'Provence, France', listPrice: 96, retailEst: 22, note: 'Over 4.3× retail markup.' },
+          { name: '2021 François Chidaine Montlouis-sur-Loire', type: 'white', region: 'Loire, France', listPrice: 92, retailEst: 42, note: 'Rare Chenin pick with generous value for a Vegas wine list.' },
+          { name: '2021 Josh Cellars Cabernet', type: 'red', region: 'California', listPrice: 76, retailEst: 14, note: 'Over 5.4× retail—steepest markup on the menu.' },
+        ]
+      }
+    };
+
+    // Heuristic knowledge base for pasted or OCR-scanned wine lines
+    const HEURISTIC_RULES = [
+      { match: /champagne|krug|billecart|péters|peters|laherte|egly|roederer|veuve|moët|moet|crémant|cremant|cava|raventós|raventos|prosecco|franciacorta|brut/i, type: 'sparkling', defaultRetailRatio: 0.43, region: 'Sparkling Region' },
+      { match: /rosé|rose|bandol|tempier|whispering angel|tavel|sancerre rosé/i, type: 'rose', defaultRetailRatio: 0.38, region: 'Rosé Appellation' },
+      { match: /barolo|barbaresco|produttori|brunello|etna|tignanello|rioja|tondonia|ardanza|priorat|cabernet|pinot noir|syrah|rhône|rhone|chave|morgon|beaujolais|lapierre|merlot|zinfandel|ridge|musar|malbec|nebbiolo|bordeaux|opus|staglin|kosta|meiomi|josh/i, type: 'red', defaultRetailRatio: 0.44, region: 'Classic Red Region' },
+      { match: /chablis|chardonnay|sauvignon|sancerre|riesling|chenin|vouvray|huet|muscadet|pépière|pepiere|pinot grigio|fumé|fume|albariño|albarino|grüner|gruner|viognier|white|blanc|weinbach|chidaine/i, type: 'white', defaultRetailRatio: 0.42, region: 'Classic White Region' }
+    ];
+
+    const PRESTIGE_BOOST = [
+      { match: /produttori|barbaresco|barolo|tondonia|ardanza|tempier|huet|péters|peters|laherte|egly|krug|musar|ridge|lapierre|chave|fèvre|fevre|boulay|weinbach|chidaine|tignanello|gaja/i, retailBump: 1.24, bonus: 14, reason: 'Sommelier-favorite producer—typically listed with tighter margins than mass-market brands.' },
+      { match: /meiomi|josh|kim crawford|santa margherita|whispering angel|caymus|rombauer|ferrari-carano|veuve clicquot|cloudy bay|j\. lohr/i, retailBump: 0.68, bonus: -18, reason: 'High brand recognition often triggers steep restaurant markups (3× to 5× retail).' }
+    ];
+
+    const state = {
+      listLabel: SAMPLE_LISTS.steakhouse.label,
+      wines: [],
+      typeFilter: 'all',
+      maxPrice: 160,
+      sortBy: 'value',
+      shortlistIds: new Set(),
+      chart: null
+    };
+
+    function scoreWine(w) {
+      const ratio = w.retailEst > 0 ? w.listPrice / w.retailEst : 3.2;
+      const rawScore = 100 - (ratio - 1.6) * 28 + (w.prestigeBonus || 0);
+      const valueScore = Math.max(18, Math.min(99, Math.round(rawScore)));
+      let tier = 'fair';
+      let tierLabel = 'Fair Markup';
+      if (ratio <= 2.25 && valueScore >= 74) {
+        tier = 'gem';
+        tierLabel = 'Sleeper Gem';
+      } else if (ratio >= 3.0 || valueScore < 50) {
+        tier = 'steep';
+        tierLabel = 'Heavy Markup';
+      }
+      return { ...w, ratio, valueScore, tier, tierLabel };
+    }
+
+    function loadSample(key) {
+      const src = SAMPLE_LISTS[key];
+      state.listLabel = src.label;
+      state.wines = src.wines.map((w, idx) => scoreWine({ ...w, id: `${key}-${idx}` }));
+      updateActiveBadge();
+      render();
+      showToast(`Loaded ${src.label}`);
+    }
+
+    function parseWineLines(rawText, sourceLabel = 'Scanned List') {
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 4);
+      const parsed = [];
+      let idx = 0;
+
+      for (const line of lines) {
+        const match = line.match(/^(.+?)[\s.\-–—·:]{1,}\$?\s*(\d{2,4}(?:\.\d{2})?)\s*$/);
+        if (!match) continue;
+        let name = match[1].replace(/[._]+$/g, '').trim();
+        const price = Math.round(parseFloat(match[2]));
+        if (name.length < 4 || Number.isNaN(price) || price < 20 || price > 2500) continue;
+
+        let type = 'red';
+        let region = 'Detected from List';
+        let retailRatio = 0.39;
+        for (const rule of HEURISTIC_RULES) {
+          if (rule.match.test(name)) {
+            type = rule.type;
+            retailRatio = rule.defaultRetailRatio;
+            region = rule.region;
+            break;
+          }
+        }
+
+        let bonus = 0;
+        let note = 'Estimated from style and region markup norms.';
+        for (const p of PRESTIGE_BOOST) {
+          if (p.match.test(name)) {
+            retailRatio = Math.min(0.65, Math.max(0.20, retailRatio * p.retailBump));
+            bonus += p.bonus;
+            note = p.reason;
+            break;
+          }
+        }
+
+        const retailEst = Math.max(10, Math.round(price * retailRatio));
+        parsed.push(scoreWine({
+          id: `custom-${Date.now()}-${idx++}`,
+          name,
+          type,
+          region,
+          listPrice: price,
+          retailEst,
+          prestigeBonus: bonus,
+          note
+        }));
+      }
+
+      if (parsed.length === 0) {
+        showToast('No bottle lines with prices found—try adding "$95" at the end of each line.');
+        return false;
+      }
+
+      state.listLabel = sourceLabel;
+      state.wines = parsed;
+      // Ensure maxPrice shows the parsed bottles cleanly
+      const minList = Math.min(...parsed.map(w => w.listPrice));
+      if (state.maxPrice < minList) {
+        state.maxPrice = Math.min(450, Math.ceil(minList / 10) * 10 + 40);
+        document.getElementById('priceSlider').value = state.maxPrice;
+        document.getElementById('priceReadout').textContent = `$${state.maxPrice}`;
+      }
+      updateActiveBadge();
+      render();
+      showToast(`Found ${parsed.length} bottles and ranked hidden values`);
+      return true;
+    }
+
+    function updateActiveBadge() {
+      const badge = document.getElementById('activeListBadge');
+      badge.innerHTML = `<i data-lucide="check-circle-2" class="h-3 w-3"></i><span>Loaded: ${escapeHtml(state.listLabel)} (${state.wines.length} bottles)</span>`;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function getFilteredWines() {
+      const filtered = state.wines.filter(w => {
+        if (state.typeFilter !== 'all' && w.type !== state.typeFilter) return false;
+        if (w.listPrice > state.maxPrice) return false;
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        if (state.sortBy === 'value') return b.valueScore - a.valueScore || a.ratio - b.ratio;
+        if (state.sortBy === 'markup') return a.ratio - b.ratio;
+        if (state.sortBy === 'price_asc') return a.listPrice - b.listPrice;
+        if (state.sortBy === 'price_desc') return b.listPrice - a.listPrice;
+        return 0;
+      });
+      return filtered;
+    }
+
+    function typeBadgeHtml(type) {
+      const styles = {
+        red: 'bg-[#f9eff1] text-[#6b1d2f] border-[#e8cad1]',
+        white: 'bg-[#fefce8] text-[#854d0e] border-[#fef08a]',
+        sparkling: 'bg-[#f0f9ff] text-[#075985] border-[#bae6fd]',
+        rose: 'bg-[#fff1f2] text-[#9f1239] border-[#fecdd3]'
+      };
+      const label = type === 'rose' ? 'Rosé' : type.charAt(0).toUpperCase() + type.slice(1);
+      return `<span class="inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${styles[type] || styles.red}">${label}</span>`;
+    }
+
+    function render() {
+      const filtered = getFilteredWines();
+
+      // KPIs
+      document.getElementById('kpiMatches').textContent = filtered.length;
+      if (filtered.length > 0) {
+        const top = [...filtered].sort((a, b) => b.valueScore - a.valueScore)[0];
+        const avgRatio = filtered.reduce((acc, w) => acc + w.ratio, 0) / filtered.length;
+        const bestRatio = Math.min(...filtered.map(w => w.ratio));
+        document.getElementById('kpiTopScore').textContent = `${top.valueScore}/99`;
+        document.getElementById('kpiAvgMarkup').textContent = `${avgRatio.toFixed(1)}×`;
+        document.getElementById('kpiBestMarkup').textContent = `${bestRatio.toFixed(1)}×`;
+      } else {
+        document.getElementById('kpiTopScore').textContent = '—';
+        document.getElementById('kpiAvgMarkup').textContent = '—';
+        document.getElementById('kpiBestMarkup').textContent = '—';
+      }
+
+      const grid = document.getElementById('resultsGrid');
+      const empty = document.getElementById('emptyState');
+      if (filtered.length === 0) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+      } else {
+        empty.classList.add('hidden');
+        grid.innerHTML = filtered.map((w, idx) => {
+          const saved = state.shortlistIds.has(w.id);
+          const badgeClass = w.tier === 'gem' ? 'badge-gem' : w.tier === 'steep' ? 'badge-steep' : 'badge-fair';
+          const retailPct = Math.min(100, Math.round((w.retailEst / w.listPrice) * 100));
+          return `
+            <article class="glass-card flex flex-col justify-between rounded-2xl p-4 transition hover:border-[#cfb9b0] hover:shadow-md">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    ${idx === 0 && state.sortBy === 'value' ? '<span class="rounded-md bg-[#6b1d2f] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">#1 Pick</span>' : ''}
+                    ${typeBadgeHtml(w.type)}
+                    <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${badgeClass}">${w.tierLabel}</span>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-base font-extrabold text-[#2b1017]">$${w.listPrice}</span>
+                  </div>
+                </div>
+                <h3 class="mt-2.5 text-sm font-bold leading-snug text-[#1f1b1a]">${escapeHtml(w.name)}</h3>
+                <p class="mt-0.5 text-[11px] font-medium text-[#756763]">${escapeHtml(w.region)}</p>
+                <p class="mt-2 text-xs leading-relaxed text-[#4f4745]">${escapeHtml(w.note)}</p>
+              </div>
+
+              <div class="mt-3.5 border-t border-[#f0e9e5] pt-3">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-[#6c625f]">Est. retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> · <strong class="text-[#2b1017]">${w.ratio.toFixed(2)}×</strong> markup</span>
+                  <span class="font-extrabold text-[#065f46]">Score ${w.valueScore}</span>
+                </div>
+                <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#efe8e4]" title="Portion of list price representing retail bottle value">
+                  <div class="h-full rounded-full ${w.tier === 'gem' ? 'bg-emerald-600' : w.tier === 'steep' ? 'bg-rose-500' : 'bg-amber-500'}" style="width:${retailPct}%"></div>
+                </div>
+                <div class="mt-3 flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-medium text-[#857873]">${retailPct}% retail value in glass</span>
+                  <button type="button" data-save-id="${w.id}" class="save-btn inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${saved ? 'border-[#6b1d2f] bg-[#6b1d2f] text-white' : 'border-[#dfd3cc] bg-white text-[#3f2027] hover:border-[#6b1d2f] hover:bg-[#f9eff1]'}">
+                    <i data-lucide="${saved ? 'bookmark-check' : 'bookmark'}" class="h-3 w-3"></i>
+                    <span>${saved ? 'Saved' : 'Shortlist'}</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      document.querySelectorAll('.save-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-save-id');
+          if (state.shortlistIds.has(id)) {
+            state.shortlistIds.delete(id);
+            showToast('Removed from shortlist');
+          } else {
+            state.shortlistIds.add(id);
+            showToast('Added to table shortlist');
+          }
+          renderShortlist();
+          render();
+        });
+      });
+
+      renderChart(filtered.slice(0, 8));
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderChart(items) {
+      const ctx = document.getElementById('markupChart').getContext('2d');
+      if (state.chart) {
+        state.chart.destroy();
+      }
+      const labels = items.map(w => w.name.replace(/^\d{4}\s+|^NV\s+/i, '').slice(0, 22));
+      const retailData = items.map(w => w.retailEst);
+      const markupData = items.map(w => Math.max(0, w.listPrice - w.retailEst));
+
+      state.chart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Est. Retail Value ($)',
+              data: retailData,
+              backgroundColor: '#059669',
+              borderRadius: 4
+            },
+            {
+              label: 'Restaurant Markup ($)',
+              data: markupData,
+              backgroundColor: '#d9c5be',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              stacked: true,
+              ticks: { font: { size: 10 }, color: '#5c514e' },
+              grid: { display: false }
+            },
+            y: {
+              stacked: true,
+              ticks: {
+                font: { size: 10 },
+                color: '#5c514e',
+                callback: v => '$' + v
+              },
+              grid: { color: '#f1ebe7' }
+            }
+          },
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { boxWidth: 10, font: { size: 11 }, color: '#3f2027' }
+            },
+            tooltip: {
+              callbacks: {
+                afterBody: ctxArr => {
+                  const idx = ctxArr[0].dataIndex;
+                  const item = items[idx];
+                  if (!item) return '';
+                  return `List: $${item.listPrice} (${item.ratio.toFixed(2)}× markup)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function renderShortlist() {
+      const saved = state.wines.filter(w => state.shortlistIds.has(w.id));
+      document.getElementById('shortlistCount').textContent = saved.length;
+      const container = document.getElementById('shortlistItems');
+      if (saved.length === 0) {
+        container.innerHTML = `<div class="rounded-xl border border-dashed border-[#dfd3cc] p-6 text-center text-xs text-[#6c625f]">Tap <strong>Shortlist</strong> on any bottle to save your top picks for the table.</div>`;
+        return;
+      }
+      container.innerHTML = saved.map(w => `
+        <div class="rounded-xl border border-[#e8dfd9] bg-[#fcfaf8] p-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-xs font-bold text-[#2b1017]">${escapeHtml(w.name)}</p>
+              <p class="mt-0.5 text-[11px] text-[#6c625f]">$${w.listPrice} list · ~$${w.retailEst} retail (${w.ratio.toFixed(2)}×)</p>
+            </div>
+            <button type="button" data-remove-id="${w.id}" class="remove-shortlist rounded p-1 text-[#857873] hover:text-[#991b1b]">
+              <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+      container.querySelectorAll('.remove-shortlist').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.shortlistIds.delete(btn.getAttribute('data-remove-id'));
+          renderShortlist();
+          render();
+        });
+      });
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function handleImageScan(file) {
+      const wrapper = document.getElementById('previewWrapper');
+      const prompt = document.getElementById('uploadPrompt');
+      const img = document.getElementById('photoPreview');
+      const beam = document.getElementById('scanBeam');
+      const status = document.getElementById('ocrStatus');
+      const progressWrap = document.getElementById('ocrProgressWrap');
+      const progressBar = document.getElementById('ocrProgressBar');
+      const progressLabel = document.getElementById('ocrProgressLabel');
+
+      const reader = new FileReader();
+      reader.onload = async e => {
+        img.src = e.target.result;
+        wrapper.classList.remove('hidden');
+        prompt.classList.add('hidden');
+        beam.classList.remove('hidden');
+        progressWrap.classList.remove('hidden');
+        progressBar.style.width = '12%';
+        progressLabel.textContent = 'Running on-device OCR…';
+        status.textContent = 'Scanning your photo for bottle names, vintages, and prices…';
+
+        try {
+          if (typeof Tesseract === 'undefined') {
+            throw new Error('OCR engine unavailable offline');
+          }
+          const result = await Tesseract.recognize(e.target.result, 'eng', {
+            logger: m => {
+              if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                const pct = Math.max(15, Math.round(m.progress * 100));
+                progressBar.style.width = pct + '%';
+                progressLabel.textContent = `Reading text… ${pct}%`;
+              }
+            }
+          });
+          beam.classList.add('hidden');
+          progressBar.style.width = '100%';
+          const text = (result && result.data && result.data.text) ? result.data.text : '';
+          document.getElementById('pasteTextarea').value = text.trim();
+          const ok = parseWineLines(text, 'Camera Scan');
+          if (ok) {
+            progressLabel.textContent = 'Scan complete!';
+            status.textContent = 'Extracted lines loaded below. You can also switch to "Paste List" to tweak any misread text.';
+          } else {
+            progressLabel.textContent = 'Needs quick text cleanup';
+            status.textContent = 'OCR read the photo, but prices weren’t cleanly matched. Switch to "Paste List" to edit the extracted text.';
+          }
+        } catch (err) {
+          beam.classList.add('hidden');
+          progressWrap.classList.add('hidden');
+          status.textContent = 'Could not load the OCR engine on this connection. Try "Paste List" or "Simulate Scan" to test the value engine immediately.';
+          showToast('OCR unavailable — try Paste List or Sample List');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function switchMode(mode) {
+      document.querySelectorAll('.mode-tab').forEach(tab => {
+        const active = tab.getAttribute('data-mode') === mode;
+        tab.classList.toggle('bg-white', active);
+        tab.classList.toggle('text-[#45101d]', active);
+        tab.classList.toggle('shadow-sm', active);
+        tab.classList.toggle('text-[#6c625f]', !active);
+      });
+      document.getElementById('modeCamera').classList.toggle('hidden', mode !== 'camera');
+      document.getElementById('modePaste').classList.toggle('hidden', mode !== 'paste');
+      document.getElementById('modeSamples').classList.toggle('hidden', mode !== 'samples');
+    }
+
+    function openShortlist() {
+      document.getElementById('shortlistBackdrop').classList.remove('hidden');
+      document.getElementById('shortlistDrawer').classList.remove('translate-x-full');
+    }
+    function closeShortlist() {
+      document.getElementById('shortlistBackdrop').classList.add('hidden');
+      document.getElementById('shortlistDrawer').classList.add('translate-x-full');
+    }
+
+    // Wire events
+    document.querySelectorAll('.mode-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchMode(btn.getAttribute('data-mode')));
+    });
+
+    document.getElementById('chooseFileBtn').addEventListener('click', () => {
+      document.getElementById('cameraInput').click();
+    });
+    document.getElementById('cameraInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleImageScan(file);
+    });
+    document.getElementById('runDemoScanBtn').addEventListener('click', () => {
+      const keys = Object.keys(SAMPLE_LISTS);
+      const next = keys.find(k => SAMPLE_LISTS[k].label !== state.listLabel) || 'bistro';
+      loadSample(next);
+    });
+
+    document.getElementById('parsePasteBtn').addEventListener('click', () => {
+      const txt = document.getElementById('pasteTextarea').value;
+      parseWineLines(txt, 'Pasted Wine List');
+    });
+
+    document.querySelectorAll('.sample-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        loadSample(btn.getAttribute('data-sample'));
+      });
+    });
+
+    document.querySelectorAll('.type-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.typeFilter = btn.getAttribute('data-type');
+        document.querySelectorAll('.type-pill').forEach(p => {
+          const active = p === btn;
+          p.classList.toggle('bg-[#6b1d2f]', active);
+          p.classList.toggle('text-white', active);
+          p.classList.toggle('bg-white', !active);
+          p.classList.toggle('text-[#3f2027]', !active);
+          p.classList.toggle('border', !active);
+          p.classList.toggle('border-[#dfd3cc]', !active);
+        });
+        render();
+      });
+    });
+
+    const priceSlider = document.getElementById('priceSlider');
+    const priceReadout = document.getElementById('priceReadout');
+    function updateBudget(val) {
+      state.maxPrice = Number(val);
+      priceSlider.value = state.maxPrice;
+      priceReadout.textContent = state.maxPrice >= 450 ? '$450+' : `$${state.maxPrice}`;
+      document.querySelectorAll('.budget-chip').forEach(c => {
+        const active = Number(c.getAttribute('data-budget')) === state.maxPrice;
+        c.classList.toggle('border-[#6b1d2f]', active);
+        c.classList.toggle('bg-[#f9eff1]', active);
+        c.classList.toggle('text-[#6b1d2f]', active);
+        c.classList.toggle('font-semibold', active);
+        c.classList.toggle('border-[#e3d7d1]', !active);
+        c.classList.toggle('bg-[#fcfaf8]', !active);
+        c.classList.toggle('text-[#5c514e]', !active);
+      });
+      render();
+    }
+    priceSlider.addEventListener('input', e => updateBudget(e.target.value));
+    document.querySelectorAll('.budget-chip').forEach(c => {
+      c.addEventListener('click', () => updateBudget(c.getAttribute('data-budget')));
+    });
+
+    document.getElementById('sortSelect').addEventListener('change', e => {
+      state.sortBy = e.target.value;
+      render();
+    });
+
+    document.getElementById('shortlistToggleBtn').addEventListener('click', openShortlist);
+    document.getElementById('closeShortlistBtn').addEventListener('click', closeShortlist);
+    document.getElementById('shortlistBackdrop').addEventListener('click', closeShortlist);
+    document.getElementById('clearShortlistBtn').addEventListener('click', () => {
+      state.shortlistIds.clear();
+      renderShortlist();
+      render();
+      showToast('Shortlist cleared');
+    });
+
+    // Init
+    loadSample('steakhouse');
+    renderShortlist();
+  </script>
+</body>
+</html>
