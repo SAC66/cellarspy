@@ -441,6 +441,87 @@
       { match: /meiomi|josh|kim crawford|santa margherita|whispering angel|caymus|rombauer|ferrari-carano|veuve clicquot|cloudy bay|j\.\s*lohr|austin hope|la crema|bread & butter/i, pts: -16, label: 'Mass-market label' }
     ];
 
+    const VINTAGE_TABLE = [
+      { match: /bordeaux|pauillac|pomerol|margaux|saint-julien|st-julien|pichon|certan|lafite|mouton|latour|haut-brion|yquem/i,
+        great: [2000, 2005, 2009, 2010, 2015, 2016, 2018, 2019, 2020, 2022],
+        off:   [2007, 2011, 2013, 2017] },
+      { match: /burgundy|chablis|meursault|puligny|chassagne|gevrey|volnay|pommard|vosne|f[eè]vre|servin|boulay/i,
+        great: [2005, 2010, 2015, 2017, 2018, 2019, 2020, 2022, 2023],
+        off:   [2004, 2011, 2013] },
+      { match: /barolo|barbaresco|nebbiolo|produttori|rizzi|luisin|fantino|gaja/i,
+        great: [2006, 2010, 2013, 2015, 2016, 2019, 2021],
+        off:   [2014, 2018] },
+      { match: /brunello|chianti|tignanello|tuscany|montalcino|sassicaia|masseto/i,
+        great: [2010, 2015, 2016, 2019, 2020, 2021],
+        off:   [2014, 2017] },
+      { match: /rioja|tondonia|l[oó]pez de heredia|muga|prado enea|ardanza/i,
+        great: [2001, 2004, 2005, 2010, 2011, 2012, 2015, 2016, 2019, 2021],
+        off:   [2013, 2017] },
+      { match: /champagne|krug|dom p[eé]rignon|egly|pouillon|laherte|savart|chartogne|billecart|p[eé]ters|roederer/i,
+        great: [2002, 2008, 2012, 2013, 2015, 2018, 2019],
+        off:   [2011, 2014, 2017] },
+      { match: /napa|oakville|rutherford|howell mountain|stags leap|ridge|spottswoode|dunn|heitz|shafer|cabernet/i,
+        great: [2012, 2013, 2014, 2016, 2018, 2019, 2021],
+        off:   [2011, 2020] },
+      { match: /willamette|dundee|eola|oregon|sonoma coast|hirsch|littorai|drouhin|beaux fr[eè]res|pinot noir/i,
+        great: [2014, 2016, 2018, 2019, 2021, 2022, 2023],
+        off:   [2011, 2020] },
+      { match: /mosel|riesling|clemens busch|marienburg|huet|vouvray|chenin/i,
+        great: [2015, 2016, 2019, 2020, 2021, 2022, 2023],
+        off:   [2014, 2018] }
+    ];
+
+    function extractVintage(name) {
+      const m = String(name).match(/\b(19\d{2}|20[0-2]\d)\b/);
+      return m ? parseInt(m[1], 10) : null;
+    }
+
+    function getVintageDelta(name) {
+      const yr = extractVintage(name);
+      if (!yr) return 0;
+      for (const row of VINTAGE_TABLE) {
+        if (row.match.test(name)) {
+          if (row.great.includes(yr)) return 5;
+          if (row.off.includes(yr)) return -4;
+          return 0;
+        }
+      }
+      return 0;
+    }
+
+    function getDrinkStatus(name, type = 'red') {
+      const yr = extractVintage(name);
+      if (!yr) {
+        if (/champagne|sparkling|nv|brut/i.test(name) || type === 'sparkling') {
+          return { label: 'Ready Now', cls: 'bg-[#f4f1ee] text-[#4f4745] border-[#dfd3cc]' };
+        }
+        return null;
+      }
+      const age = 2026 - yr;
+      const isAgeworthyRed = /barolo|barbaresco|nebbiolo|bordeaux|pauillac|pomerol|brunello|gran reserva|napa|howell|oakville|rutherford|ridge|dunn|heitz|spottswoode|tignanello|sassicaia|hermitage|c[oô]te-r[oô]tie/i.test(name);
+      const isChampagne = type === 'sparkling' || /champagne|krug|dom p[eé]rignon|pouillon|savart/i.test(name);
+      const isAgeworthyWhite = /grand cru|gg|grosses gew[aä]chs|chablis|meursault|puligny|riesling|vouvray|huet|yquem|vin jaune/i.test(name);
+
+      if (isAgeworthyRed) {
+        if (age <= 6) return { label: 'Young · Decant', cls: 'bg-[#fef3c7] text-[#92400e] border-[#fcd34d]' };
+        if (age <= 20) return { label: 'Prime Window', cls: 'bg-[#ecfdf5] text-[#065f46] border-[#a7f3d0]' };
+        return { label: 'Mature', cls: 'bg-[#f9eff1] text-[#6b1d2f] border-[#e8cad1]' };
+      }
+      if (isChampagne || isAgeworthyWhite) {
+        if (age <= 4) return { label: 'Ready Now', cls: 'bg-[#f4f1ee] text-[#4f4745] border-[#dfd3cc]' };
+        if (age <= 16) return { label: 'Prime Window', cls: 'bg-[#ecfdf5] text-[#065f46] border-[#a7f3d0]' };
+        return { label: 'Mature', cls: 'bg-[#f9eff1] text-[#6b1d2f] border-[#e8cad1]' };
+      }
+      if (type === 'white' || type === 'rose') {
+        if (age <= 4) return { label: 'Ready Now', cls: 'bg-[#ecfdf5] text-[#065f46] border-[#a7f3d0]' };
+        return { label: 'Drink Soon', cls: 'bg-[#fef3c7] text-[#92400e] border-[#fcd34d]' };
+      }
+      // Standard reds (Pinot, Beaujolais, everyday red)
+      if (age <= 3) return { label: 'Young · Decant', cls: 'bg-[#fef3c7] text-[#92400e] border-[#fcd34d]' };
+      if (age <= 11) return { label: 'Prime Window', cls: 'bg-[#ecfdf5] text-[#065f46] border-[#a7f3d0]' };
+      return { label: 'Mature', cls: 'bg-[#f9eff1] text-[#6b1d2f] border-[#e8cad1]' };
+    }
+
     function estimateQualityScore(name, note = '') {
       let score = 70; // Neutral baseline for unfamiliar producers
       const text = `${name} ${note}`;
@@ -455,6 +536,7 @@
           if (applied >= 2 && rule.pts > 0) break;
         }
       }
+      score += getVintageDelta(name);
       return Math.max(42, Math.min(98, Math.round(score)));
     }
 
@@ -487,7 +569,8 @@
         tier = 'steep';
         tierLabel = 'Skip / Steep';
       }
-      return { ...w, ratio, markupScore, qualityScore, valueScore, tier, tierLabel };
+      const drinkStatus = getDrinkStatus(w.name, w.type);
+      return { ...w, ratio, markupScore, qualityScore, valueScore, tier, tierLabel, drinkStatus };
     }
 
     function loadSample(key) {
@@ -639,6 +722,7 @@
                     ${idx === 0 && state.sortBy === 'value' ? '<span class="rounded-md bg-[#6b1d2f] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">#1 Pick</span>' : ''}
                     ${typeBadgeHtml(w.type)}
                     <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${badgeClass}">${w.tierLabel}</span>
+                    ${w.drinkStatus ? `<span class="inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${w.drinkStatus.cls}">${w.drinkStatus.label}</span>` : ''}
                   </div>
                   <div class="text-right">
                     <span class="text-base font-extrabold text-[#2b1017]">$${w.listPrice}</span>
