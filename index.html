@@ -255,19 +255,6 @@
         </div>
       </div>
 
-      <!-- Quality vs Markup Blend Slider -->
-      <div class="mt-4 border-t border-[#efe8e4] pt-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-          <label for="blendSlider" class="text-[11px] font-bold uppercase tracking-wider text-[#6c625f]">Score Blend: Quality vs. Markup</label>
-          <span id="blendReadout" class="text-xs font-extrabold text-[#6b1d2f]">55% Quality · 45% Markup</span>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-[10px] font-semibold text-[#756763] whitespace-nowrap">Lowest Markup</span>
-          <input id="blendSlider" type="range" min="0" max="100" step="5" value="55" class="w-full cursor-pointer" />
-          <span class="text-[10px] font-semibold text-[#756763] whitespace-nowrap">Best Bottle</span>
-        </div>
-      </div>
-
       <!-- Summary KPI Strip -->
       <div class="mt-4 grid grid-cols-2 gap-2.5 border-t border-[#efe8e4] pt-4 sm:grid-cols-4">
         <div class="rounded-xl bg-[#fcfaf8] p-3">
@@ -293,12 +280,12 @@
     <div class="mt-6 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="serif text-xl font-bold text-[#2b1017]">Hidden Value Picks</h2>
-        <p class="text-xs text-[#6c625f]">Blends estimated Markup Score + Wine Quality/Pedigree Score. Tap Live Score &amp; Price on any card to verify on Wine-Searcher.</p>
+        <p class="text-xs text-[#6c625f]">One automatic Value Score (QPR) combining critic-style quality, vintage, and price-tier markup fairness. Zero sliders needed.</p>
       </div>
       <div class="flex items-center gap-2">
         <label for="sortSelect" class="text-xs font-medium text-[#6c625f]">Sort:</label>
         <select id="sortSelect" class="rounded-lg border border-[#dfd3cc] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#2b1017] focus:border-[#6b1d2f] focus:outline-none">
-          <option value="value">Best Blended Value</option>
+          <option value="value">Best Overall Value (QPR)</option>
           <option value="quality">Highest Quality Score</option>
           <option value="markup">Lowest Markup Ratio</option>
           <option value="price_asc">Lowest Price</option>
@@ -545,32 +532,52 @@
       wines: [],
       typeFilter: 'all',
       maxPrice: 160,
-      qualityWeight: 0.55,
       sortBy: 'value',
       shortlistIds: new Set(),
       chart: null
     };
 
+    // Expected restaurant markup benchmark curves downward as bottle price rises
+    function expectedMarkupForPrice(listPrice) {
+      if (listPrice < 75) return 2.95;
+      if (listPrice < 140) return 2.55;
+      if (listPrice < 260) return 2.25;
+      return 1.95;
+    }
+
     function scoreWine(w) {
       const ratio = w.retailEst > 0 ? w.listPrice / w.retailEst : 3.2;
-      const markupScore = Math.max(18, Math.min(99, Math.round(100 - (ratio - 1.45) * 28)));
-      const qualityScore = typeof w.qualityEst === 'number' ? w.qualityEst : estimateQualityScore(w.name, w.note);
-      const qWeight = state.qualityWeight;
-      const mWeight = 1 - qWeight;
-      const blended = Math.round(qualityScore * qWeight + markupScore * mWeight);
-      const valueScore = Math.max(18, Math.min(99, blended));
+
+      // 1. Price Fairness (0–99): judged against expected markup for this bottle's price tier
+      const expected = expectedMarkupForPrice(w.listPrice);
+      const markupDelta = expected - ratio; // positive = fairer than typical restaurant pricing
+      const markupScore = Math.max(18, Math.min(99, Math.round(72 + markupDelta * 26)));
+
+      // 2. Quality / Pedigree Score mapped to realistic 100-pt critic scale (78–97)
+      //    Normalized onto a 0–99 value scale so a 93 vs 85 reads as the real jump critics mean
+      const rawPedigree = typeof w.qualityEst === 'number' ? w.qualityEst : estimateQualityScore(w.name, w.note);
+      const criticPts = Math.max(78, Math.min(97, Math.round(78 + ((rawPedigree - 42) / (98 - 42)) * 19)));
+      const qualityScore = Math.max(18, Math.min(99, Math.round(((criticPts - 78) / 19) * 85 + 14)));
+
+      // 3. Unified QPR Value Score: 60% Quality + 40% Price Fairness, with quality & steep-markup guardrails
+      let unified = qualityScore * 0.60 + markupScore * 0.40;
+      if (criticPts < 84) unified -= 8;       // Low-quality bottle can't win just by being cheap
+      if (ratio >= 3.2) unified -= 10;        // Heavy markup penalty even on famous names
+      const valueScore = Math.max(18, Math.min(99, Math.round(unified)));
+
+      const drinkStatus = getDrinkStatus(w.name, w.type);
 
       let tier = 'fair';
       let tierLabel = 'Fair Value';
-      if (valueScore >= 76 && ratio <= 2.45) {
+      if (valueScore >= 74 && criticPts >= 88 && ratio <= expected + 0.1) {
         tier = 'gem';
         tierLabel = 'Sleeper Gem';
-      } else if (ratio >= 3.0 || valueScore < 54) {
+      } else if (ratio >= 3.1 || valueScore < 50) {
         tier = 'steep';
         tierLabel = 'Skip / Steep';
       }
-      const drinkStatus = getDrinkStatus(w.name, w.type);
-      return { ...w, ratio, markupScore, qualityScore, valueScore, tier, tierLabel, drinkStatus };
+
+      return { ...w, ratio, expectedMarkup: expected, criticPts, markupScore, qualityScore: criticPts, valueScore, tier, tierLabel, drinkStatus };
     }
 
     function loadSample(key) {
@@ -734,23 +741,16 @@
               </div>
 
               <div class="mt-3.5 border-t border-[#f0e9e5] pt-3">
-                <div class="grid grid-cols-3 gap-1.5 text-center">
-                  <div class="rounded-lg bg-[#fcfaf8] px-2 py-1.5">
-                    <p class="text-[9px] font-semibold uppercase tracking-wide text-[#756763]">Markup</p>
-                    <p class="text-xs font-extrabold text-[#2b1017]">${w.markupScore}</p>
+                <div class="flex items-center justify-between rounded-xl ${w.tier === 'gem' ? 'bg-[#ecfdf5]' : w.tier === 'steep' ? 'bg-[#fff1f2]' : 'bg-[#fdf6e3]'} px-3 py-2">
+                  <div>
+                    <p class="text-[9px] font-bold uppercase tracking-wider ${w.tier === 'gem' ? 'text-[#065f46]' : w.tier === 'steep' ? 'text-[#9f1239]' : 'text-[#854d0e]'}">Value Score</p>
+                    <p class="text-[10px] text-[#5c514e]">Est. <strong class="text-[#2b1017]">${w.qualityScore} pts*</strong> · <strong class="text-[#2b1017]">${w.ratio.toFixed(2)}×</strong> markup</p>
                   </div>
-                  <div class="rounded-lg bg-[#fcfaf8] px-2 py-1.5">
-                    <p class="text-[9px] font-semibold uppercase tracking-wide text-[#756763]">Quality*</p>
-                    <p class="text-xs font-extrabold text-[#6b1d2f]">${w.qualityScore}</p>
-                  </div>
-                  <div class="rounded-lg ${w.tier === 'gem' ? 'bg-[#ecfdf5]' : w.tier === 'steep' ? 'bg-[#fff1f2]' : 'bg-[#fdf6e3]'} px-2 py-1.5">
-                    <p class="text-[9px] font-semibold uppercase tracking-wide ${w.tier === 'gem' ? 'text-[#065f46]' : w.tier === 'steep' ? 'text-[#9f1239]' : 'text-[#854d0e]'}">Value</p>
-                    <p class="text-xs font-extrabold ${w.tier === 'gem' ? 'text-[#065f46]' : w.tier === 'steep' ? 'text-[#9f1239]' : 'text-[#854d0e]'}">${w.valueScore}</p>
-                  </div>
+                  <span class="text-xl font-extrabold leading-none ${w.tier === 'gem' ? 'text-[#065f46]' : w.tier === 'steep' ? 'text-[#9f1239]' : 'text-[#854d0e]'}">${w.valueScore}</span>
                 </div>
-                <div class="mt-2 flex items-center justify-between text-[10px] text-[#6c625f]">
-                  <span>Est. retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> (${w.ratio.toFixed(2)}×)</span>
-                  <span>*Pedigree est.</span>
+                <div class="mt-1.5 flex items-center justify-between text-[10px] text-[#756763]">
+                  <span>Est. retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> (tier avg ${w.expectedMarkup.toFixed(1)}×)</span>
+                  <span>*Pedigree + vintage</span>
                 </div>
                 <div class="mt-2.5 flex items-center justify-between gap-2">
                   <a href="https://www.wine-searcher.com/find/${encodeURIComponent(w.name)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#dfd3cc] bg-white px-2 py-1 text-[10px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
@@ -1139,17 +1139,6 @@
 
     document.getElementById('sortSelect').addEventListener('change', e => {
       state.sortBy = e.target.value;
-      render();
-    });
-
-    const blendSlider = document.getElementById('blendSlider');
-    const blendReadout = document.getElementById('blendReadout');
-    blendSlider.addEventListener('input', e => {
-      const qPct = parseInt(e.target.value, 10);
-      const mPct = 100 - qPct;
-      state.qualityWeight = qPct / 100;
-      blendReadout.textContent = `${qPct}% Quality · ${mPct}% Markup`;
-      state.wines = state.wines.map(scoreWine);
       render();
     });
 
