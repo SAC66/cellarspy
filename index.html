@@ -476,28 +476,17 @@
 
     function buildWineSearcherUrl(rawName) {
       let s = String(rawName || '');
-      // Extract vintage year so it goes in Wine-Searcher's dedicated /YYYY path slot
-      const yrMatch = s.match(/\b(19\d{2}|20[0-2]\d)\b/);
-      const yr = yrMatch ? yrMatch[1] : null;
-      if (yr) s = s.replace(yrMatch[0], ' ');
-
-      // Normalize accents (e.g. Château -> Chateau, Cuvée -> Cuvee)
+      // Normalize accents (Château -> Chateau, Cuvée -> Cuvee)
       s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-      // Remove parenthetical bottle sizes / lot codes like (1.5L), (375mL), (7.23)
+      // Drop parenthetical sizes/lot codes like (1.5L), (375mL), (7.23)
       s = s.replace(/\([^)]*\)/g, ' ');
-      // Remove standalone volume tokens & noisy menu abbreviations
+      // Drop standalone bottle-size tokens and menu noise words
       s = s.replace(/\b\d+(?:\.\d+)?\s*(?:ml|l|ltr|liter|magnum|mag|half|split)\b/gi, ' ');
-      s = s.replace(/\b(?:nv|n\.v\.|docg|doc|dop|igt|aoc|aop|ava|premier cru|1er cru|grand cru|grosses gewachs|gg|brut nature|extra brut|brut|domaine|chateau|cuvee|estate)\b/gi, ' ');
-      // Remove punctuation (commas, periods, quotes, slashes, colons, bullets, dashes)
-      s = s.replace(/[^a-zA-Z0-9\s]/g, ' ');
-      // Collapse whitespace and trim to the strongest 5 terms so Wine-Searcher doesn't over-constrain
-      const tokens = s.toLowerCase().trim().split(/\s+/).filter(t => t.length >= 2);
-      const slug = tokens.slice(0, 5).join('+');
-      if (!slug) return 'https://www.wine-searcher.com/';
-      return yr
-        ? `https://www.wine-searcher.com/find/${slug}/${yr}`
-        : `https://www.wine-searcher.com/find/${slug}`;
+      s = s.replace(/\b(?:nv|n\.v\.|docg|doc|dop|igt|aoc|aop|ava)\b/gi, ' ');
+      // Strip commas, punctuation, slashes, dashes so Google fuzzy-matches cleanly
+      s = s.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      const query = s ? `site:wine-searcher.com ${s}` : 'wine-searcher.com';
+      return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
     }
 
     function getVintageDelta(name) {
