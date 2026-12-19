@@ -474,6 +474,32 @@
       return m ? parseInt(m[1], 10) : null;
     }
 
+    function buildWineSearcherUrl(rawName) {
+      let s = String(rawName || '');
+      // Extract vintage year so it goes in Wine-Searcher's dedicated /YYYY path slot
+      const yrMatch = s.match(/\b(19\d{2}|20[0-2]\d)\b/);
+      const yr = yrMatch ? yrMatch[1] : null;
+      if (yr) s = s.replace(yrMatch[0], ' ');
+
+      // Normalize accents (e.g. Château -> Chateau, Cuvée -> Cuvee)
+      s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+      // Remove parenthetical bottle sizes / lot codes like (1.5L), (375mL), (7.23)
+      s = s.replace(/\([^)]*\)/g, ' ');
+      // Remove standalone volume tokens & noisy menu abbreviations
+      s = s.replace(/\b\d+(?:\.\d+)?\s*(?:ml|l|ltr|liter|magnum|mag|half|split)\b/gi, ' ');
+      s = s.replace(/\b(?:nv|n\.v\.|docg|doc|dop|igt|aoc|aop|ava|premier cru|1er cru|grand cru|grosses gewachs|gg|brut nature|extra brut|brut|domaine|chateau|cuvee|estate)\b/gi, ' ');
+      // Remove punctuation (commas, periods, quotes, slashes, colons, bullets, dashes)
+      s = s.replace(/[^a-zA-Z0-9\s]/g, ' ');
+      // Collapse whitespace and trim to the strongest 5 terms so Wine-Searcher doesn't over-constrain
+      const tokens = s.toLowerCase().trim().split(/\s+/).filter(t => t.length >= 2);
+      const slug = tokens.slice(0, 5).join('+');
+      if (!slug) return 'https://www.wine-searcher.com/';
+      return yr
+        ? `https://www.wine-searcher.com/find/${slug}/${yr}`
+        : `https://www.wine-searcher.com/find/${slug}`;
+    }
+
     function getVintageDelta(name) {
       const yr = extractVintage(name);
       if (!yr) return 0;
@@ -764,7 +790,7 @@
                   <span>*Pedigree + vintage</span>
                 </div>
                 <div class="mt-2.5 flex items-center justify-between gap-2">
-                  <a href="https://www.wine-searcher.com/find/${encodeURIComponent(w.name)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#dfd3cc] bg-white px-2 py-1 text-[10px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+                  <a href="${buildWineSearcherUrl(w.name)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#dfd3cc] bg-white px-2 py-1 text-[10px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
                     <i data-lucide="external-link" class="h-3 w-3"></i>
                     <span>Live Score &amp; Price</span>
                   </a>
