@@ -481,7 +481,7 @@
       return m ? parseInt(m[1], 10) : null;
     }
 
-    function buildWineSearcherUrl(rawName) {
+    function buildWineSearcherUrl(rawName, size = 'standard', sizeLabel = '') {
       let s = String(rawName || '');
       // Normalize accents (Château -> Chateau, Cuvée -> Cuvee)
       s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -492,7 +492,15 @@
       s = s.replace(/\b(?:nv|n\.v\.|docg|doc|dop|igt|aoc|aop|ava)\b/gi, ' ');
       // Strip commas, punctuation, slashes, dashes so Google fuzzy-matches cleanly
       s = s.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-      const query = s ? `site:wine-searcher.com ${s}` : 'wine-searcher.com';
+      // Include explicit bottle size for half bottles (375ml) and large formats (1.5L, 3L, 6L)
+      let sizeToken = '';
+      if (size === 'half') {
+        sizeToken = '375ml';
+      } else if (size === 'large') {
+        sizeToken = sizeLabel && sizeLabel !== '750ml' ? sizeLabel : '1.5L';
+      }
+      const queryBody = [s, sizeToken].filter(Boolean).join(' ').trim();
+      const query = queryBody ? `site:wine-searcher.com ${queryBody}` : 'wine-searcher.com';
       return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
     }
 
@@ -869,7 +877,7 @@
                   <span>*Pedigree + vintage</span>
                 </div>
                 <div class="mt-2.5 flex items-center justify-between gap-2">
-                  <a href="${buildWineSearcherUrl(w.name)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#dfd3cc] bg-white px-2 py-1 text-[10px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
+                  <a href="${buildWineSearcherUrl(w.name, w.size, w.sizeLabel)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#dfd3cc] bg-white px-2 py-1 text-[10px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f] hover:bg-[#f9eff1]">
                     <i data-lucide="external-link" class="h-3 w-3"></i>
                     <span>Live Score &amp; Price</span>
                   </a>
