@@ -579,12 +579,28 @@
       return 1.95;
     }
 
+    function getBottleVolumeMeta(name, size) {
+      const s = String(name || '');
+      if (size === 'half') {
+        // Real-world 375ml bottles typically sell at ~55% of the 750ml price (not 50%)
+        // because bottling, cork, label, and shipping costs are nearly fixed.
+        return { sizeLabel: '375ml', retailShareOf750: 0.55, listTo750Factor: 1 / 0.55 };
+      }
+      if (size === 'large') {
+        if (/\b(?:6\s*l|6000\s*ml|methuselah|imperial)\b/i.test(s)) return { sizeLabel: '6L', retailShareOf750: 8.0, listTo750Factor: 1 / 8 };
+        if (/\b(?:3\s*l|3000\s*ml|double\s+magnum|jeroboam)\b/i.test(s)) return { sizeLabel: '3L', retailShareOf750: 4.0, listTo750Factor: 1 / 4 };
+        return { sizeLabel: '1.5L', retailShareOf750: 2.0, listTo750Factor: 0.5 };
+      }
+      return { sizeLabel: '750ml', retailShareOf750: 1.0, listTo750Factor: 1.0 };
+    }
+
     function scoreWine(w) {
       const size = w.size || detectBottleSize(w.name, 'standard');
-      // Normalize to 750ml-equivalent price so half bottles (375ml) and large formats
-      // are judged against the same restaurant markup curve as their 750ml counterpart.
-      const sizeMultTo750 = size === 'half' ? 2 : (size === 'large' ? 0.5 : 1);
-      const equiv750Price = w.listPrice * sizeMultTo750;
+      const volMeta = getBottleVolumeMeta(w.name, size);
+      // Convert list price and estimated retail price to 750ml-equivalent figures
+      // so half bottles (375ml) and large formats (1.5L+) are compared fairly.
+      const equiv750Price = Math.round(w.listPrice * volMeta.listTo750Factor);
+      const retail750Eq = Math.max(10, Math.round(w.retailEst / volMeta.retailShareOf750));
       const ratio = w.retailEst > 0 ? w.listPrice / w.retailEst : 3.2;
 
       // 1. Price Fairness (0–99): judged against expected markup for this bottle's 750ml-equivalent price tier
@@ -616,7 +632,22 @@
         tierLabel = 'Skip / Steep';
       }
 
-      return { ...w, size, equiv750Price, ratio, expectedMarkup: expected, criticPts, markupScore, qualityScore: criticPts, valueScore, tier, tierLabel, drinkStatus };
+      return {
+        ...w,
+        size,
+        sizeLabel: volMeta.sizeLabel,
+        equiv750Price,
+        retail750Eq,
+        ratio,
+        expectedMarkup: expected,
+        criticPts,
+        markupScore,
+        qualityScore: criticPts,
+        valueScore,
+        tier,
+        tierLabel,
+        drinkStatus
+      };
     }
 
     function loadSample(key) {
@@ -696,8 +727,15 @@
           }
         }
 
-        const retailEst = Math.max(10, Math.round(price * retailRatio));
         const size = detectBottleSize(name, currentSectionSize);
+        // Half bottles (375ml) typically carry higher per-ml costs and slightly steeper restaurant markups;
+        // large formats (magnum+) often carry slightly fairer percentage markups.
+        if (size === 'half') {
+          retailRatio = Math.max(0.18, retailRatio * 0.94);
+        } else if (size === 'large') {
+          retailRatio = Math.min(0.68, retailRatio * 1.04);
+        }
+        const retailEst = Math.max(10, Math.round(price * retailRatio));
         parsed.push(scoreWine({
           id: `custom-${Date.now()}-${idx++}`,
           name,
@@ -825,7 +863,9 @@
                   <span class="text-xl font-extrabold leading-none ${w.tier === 'gem' ? 'text-[#065f46]' : w.tier === 'steep' ? 'text-[#9f1239]' : 'text-[#854d0e]'}">${w.valueScore}</span>
                 </div>
                 <div class="mt-1.5 flex items-center justify-between text-[10px] text-[#756763]">
-                  <span>Est. retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> (tier avg ${w.expectedMarkup.toFixed(1)}×)</span>
+                  <span>${w.size === 'standard'
+                    ? `Est. retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> (tier avg ${w.expectedMarkup.toFixed(1)}×)`
+                    : `Est. ${w.sizeLabel} retail <strong class="text-[#2b1017]">$${w.retailEst}</strong> · 750ml eq. <strong class="text-[#2b1017]">~$${w.retail750Eq}</strong> (tier avg ${w.expectedMarkup.toFixed(1)}×)`}</span>
                   <span>*Pedigree + vintage</span>
                 </div>
                 <div class="mt-2.5 flex items-center justify-between gap-2">
