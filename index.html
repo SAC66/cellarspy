@@ -247,6 +247,13 @@
             <button type="button" data-type="sparkling" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Sparkling</button>
             <button type="button" data-type="rose" class="type-pill rounded-full border border-[#dfd3cc] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Rosé</button>
           </div>
+          <label class="mt-3 mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#6c625f]">Bottle Size</label>
+          <div class="flex flex-wrap gap-1.5" id="sizeFilters">
+            <button type="button" data-size="all" class="size-pill rounded-full bg-[#2b1017] px-3 py-1 text-[11px] font-semibold text-white transition">All Sizes</button>
+            <button type="button" data-size="half" class="size-pill rounded-full border border-[#dfd3cc] bg-white px-3 py-1 text-[11px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">½ Bottles (375ml)</button>
+            <button type="button" data-size="standard" class="size-pill rounded-full border border-[#dfd3cc] bg-white px-3 py-1 text-[11px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Full (750ml)</button>
+            <button type="button" data-size="large" class="size-pill rounded-full border border-[#dfd3cc] bg-white px-3 py-1 text-[11px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]">Magnum+</button>
+          </div>
         </div>
 
         <!-- Budget Slider -->
@@ -557,6 +564,7 @@
       listLabel: SAMPLE_LISTS.steakhouse.label,
       wines: [],
       typeFilter: 'all',
+      sizeFilter: 'all',
       maxPrice: 160,
       sortBy: 'value',
       shortlistIds: new Set(),
@@ -603,7 +611,8 @@
         tierLabel = 'Skip / Steep';
       }
 
-      return { ...w, ratio, expectedMarkup: expected, criticPts, markupScore, qualityScore: criticPts, valueScore, tier, tierLabel, drinkStatus };
+      const size = w.size || detectBottleSize(w.name, 'standard');
+      return { ...w, size, ratio, expectedMarkup: expected, criticPts, markupScore, qualityScore: criticPts, valueScore, tier, tierLabel, drinkStatus };
     }
 
     function loadSample(key) {
@@ -615,12 +624,35 @@
       showToast(`Loaded ${src.label}`);
     }
 
+    function detectBottleSize(text, fallback = 'standard') {
+      const s = String(text || '');
+      if (/\b(?:375\s*ml|half[-\s]?bottle|half|split|demi)\b|1\/2|½/i.test(s)) return 'half';
+      if (/\b(?:1\.5\s*l|1500\s*ml|3\s*l|3000\s*ml|3\.7\s*l|4\.5\s*l|5\s*l|6\s*l|magnum|mag|double\s+magnum|jeroboam|imperial|methuselah)\b/i.test(s)) return 'large';
+      if (/\b(?:750\s*ml|standard\s+bottle)\b/i.test(s)) return 'standard';
+      return fallback;
+    }
+
+    function detectSectionSizeHeading(line) {
+      // Only treat short heading-style lines (no price) as section switches
+      if (/\$?\s*\d{2,4}(?:\.\d{2})?\s*$/.test(line) && !/\b375\s*ml|750\s*ml|1\.5\s*l/i.test(line)) return null;
+      if (line.length > 48) return null;
+      if (/\b(?:half[-\s]?bottles?|375\s*ml|demi|splits?)\b|1\/2\s*bottle|½\s*bottle/i.test(line)) return 'half';
+      if (/\b(?:magnums?|large\s+formats?|double\s+magnums?|jeroboams?|imperials?)\b/i.test(line)) return 'large';
+      if (/\b(?:full\s+bottles?|750\s*ml\s+bottles?|bottles?\s+by\s+the)\b/i.test(line)) return 'standard';
+      return null;
+    }
+
     function parseWineLines(rawText, sourceLabel = 'Scanned List') {
       const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 4);
       const parsed = [];
       let idx = 0;
+      let currentSectionSize = 'standard';
 
       for (const line of lines) {
+        const headingSize = detectSectionSizeHeading(line);
+        if (headingSize) {
+          currentSectionSize = headingSize;
+        }
         const match = line.match(/^(.+?)[\s.\-–—·:]{1,}\$?\s*(\d{1,3}(?:,\d{3})+|\d{2,5}(?:\.\d{2})?)\s*$/);
         if (!match) continue;
         let name = match[1].replace(/[._]+$/g, '').trim();
@@ -651,10 +683,12 @@
         }
 
         const retailEst = Math.max(10, Math.round(price * retailRatio));
+        const size = detectBottleSize(name, currentSectionSize);
         parsed.push(scoreWine({
           id: `custom-${Date.now()}-${idx++}`,
           name,
           type,
+          size,
           region,
           listPrice: price,
           retailEst,
@@ -692,6 +726,7 @@
     function getFilteredWines() {
       const filtered = state.wines.filter(w => {
         if (state.typeFilter !== 'all' && w.type !== state.typeFilter) return false;
+        if (state.sizeFilter !== 'all' && (w.size || 'standard') !== state.sizeFilter) return false;
         if (w.listPrice > state.maxPrice) return false;
         return true;
       });
@@ -754,6 +789,7 @@
                   <div class="flex flex-wrap items-center gap-1.5">
                     ${idx === 0 && state.sortBy === 'value' ? '<span class="rounded-md bg-[#6b1d2f] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">#1 Pick</span>' : ''}
                     ${typeBadgeHtml(w.type)}
+                    ${w.size === 'half' ? '<span class="inline-flex items-center rounded-md border border-[#d6d3d1] bg-[#f5f5f4] px-1.5 py-0.5 text-[10px] font-semibold text-[#44403c]">½ · 375ml</span>' : (w.size === 'large' ? '<span class="inline-flex items-center rounded-md border border-[#e9d5ff] bg-[#faf5ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#6b21a8]">Large Format</span>' : '')}
                     <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${badgeClass}">${w.tierLabel}</span>
                     ${w.drinkStatus ? `<span class="inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${w.drinkStatus.cls}">${w.drinkStatus.label}</span>` : ''}
                   </div>
@@ -1130,6 +1166,19 @@
     document.querySelectorAll('.sample-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         loadSample(btn.getAttribute('data-sample'));
+      });
+    });
+
+    document.querySelectorAll('.size-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.sizeFilter = btn.getAttribute('data-size');
+        document.querySelectorAll('.size-pill').forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? 'size-pill rounded-full bg-[#2b1017] px-3 py-1 text-[11px] font-semibold text-white transition'
+            : 'size-pill rounded-full border border-[#dfd3cc] bg-white px-3 py-1 text-[11px] font-semibold text-[#3f2027] transition hover:border-[#6b1d2f]';
+        });
+        render();
       });
     });
 
